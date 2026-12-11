@@ -1,0 +1,103 @@
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# System dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    myspell-el-gr \
+    texlive-latex-extra texlive-science texlive-xetex texlive-luatex texlive-fonts-recommended texlive-lang-greek latexmk \
+    pandoc \
+    tmux \
+    nano \
+    shellcheck \
+    g++ \
+    clang \
+    gfortran \
+    ripgrep \
+    python3-dev \
+    python3-venv \
+    curl \
+    ca-certificates \
+    git \
+    tar \
+    bash \
+    make \
+    cmake \
+    gdb \
+    cloc \
+    && rm -rf /var/lib/apt/lists/*
+
+# Libraries the Wolfram kernel commonly needs
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libfontconfig1 \
+    libgl1 \
+    libasound2t64 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install your scientific Python environment
+COPY setup-envs.sh /tmp/setup-envs.sh
+
+# CACHE_BUST: build.sh gives it a new value (the current time) on every build.
+# A new value makes this step and every step after it run again, so the
+# Python packages, OpenCode, Claude Code and agy are the newest. The steps
+# above this line (the apt packages) are taken from the cache when nothing in
+# them changed. Without a new value, Podman may reuse all steps.
+ARG CACHE_BUST
+RUN echo "Cache bust: ${CACHE_BUST}" && \
+    bash /tmp/setup-envs.sh && \
+    rm /tmp/setup-envs.sh
+
+# Use this environment automatically
+ENV VIRTUAL_ENV=/opt/python
+ENV PATH="/opt/python/bin:${PATH}"
+
+# Install OpenCode 2
+RUN curl -fsSL https://opencode.ai/v2/install \
+      -o /tmp/install-opencode.sh && \
+    bash /tmp/install-opencode.sh --no-modify-path && \
+    install -m 0755 "$(readlink -f /root/.opencode/bin/opencode)" /usr/local/bin/opencode && \
+    rm -rf /tmp/install-opencode.sh /root/.opencode
+
+# Install Claude Code
+RUN curl -fsSL https://claude.ai/install.sh \
+        -o /tmp/install-claude.sh && \
+        bash /tmp/install-claude.sh && \
+        install -m 0755 "$(readlink -f /root/.local/bin/claude)" /usr/local/bin/claude && \
+        rm -rf /tmp/install-claude.sh "$(readlink -f /root/.local/bin/claude)" /root/.local/bin/claude
+
+
+# Antigravity CLI (agy)
+RUN curl -fsSL https://antigravity.google/cli/install.sh -o /tmp/install-agy.sh && \
+    bash /tmp/install-agy.sh && \
+    install -m 0755 "$(readlink -f /root/.local/bin/agy)" /usr/local/bin/agy && \
+    rm -rf /tmp/install-agy.sh "$(readlink -f /root/.local/bin/agy)" /root/.local/bin/agy
+
+# Wolfram Engine: it is NOT copied into this image. When the container starts,
+# Wolfram's official image (docker.io/wolframresearch/wolframengine:latest)
+# is shown read-only at /opt/wolfram, so its files are at
+# /opt/wolfram/usr/local/Wolfram. The link /usr/local/Wolfram points there
+# (while the image is built it points to nothing; that is expected).
+# The commands wolfram and wolframscript in /usr/local/bin are small scripts
+# that, when run, find the real command under /usr/local/Wolfram (whatever the
+# version number is) and start it with the same arguments. Without the Wolfram
+# image they print a message and end with exit status 1.
+RUN ln -s /opt/wolfram/usr/local/Wolfram /usr/local/Wolfram && \
+    for t in wolfram wolframscript; do \
+      printf '%s\n' \
+        '#!/bin/sh' \
+        '# Made by the Containerfile: starts this Wolfram command from the Wolfram image.' \
+        "name=$t" \
+        'p="$(find /usr/local/Wolfram/ -type f -name "$name" -perm -u+x 2>/dev/null | head -n 1)"' \
+        'if [ -z "$p" ]; then' \
+        '  echo "$name: the Wolfram image is not mounted at /opt/wolfram." >&2' \
+        '  echo "Start the container with launch_opencode.sh." >&2' \
+        '  exit 1' \
+        'fi' \
+        'exec "$p" "$@"' \
+        > "/usr/local/bin/$t" && \
+      chmod 0755 "/usr/local/bin/$t" || exit 1; \
+    done
+
+WORKDIR /workspace
+
+CMD ["bash"]

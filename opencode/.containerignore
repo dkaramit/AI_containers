@@ -1,0 +1,4 @@
+# Send only the files the Containerfile copies. Everything else in this
+# folder (history, licenses, keys, generated settings) stays out of the build.
+*
+!setup-envs.sh
