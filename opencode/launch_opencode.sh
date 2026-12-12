@@ -127,6 +127,8 @@ done
 IMAGE="localhost/agent-safe"
 # Wolfram's official image; its files are shown read-only at /opt/wolfram.
 WOLFRAM_IMAGE="docker.io/wolframresearch/wolframengine:latest"
+#jupyter port
+JPORT=8888
 
 # --remove-images (or REMOVE_IMAGES=1) cannot be combined with a rebuild.
 if [ "${REMOVE_IMAGES:-0}" = "1" ] && { [ "${REBUILD:-0}" = "1" ] || [ "${REBUILD:-0}" = "all" ]; }; then
@@ -440,5 +442,5 @@ podman run -it --rm \
   -e CLAUDE_CONFIG_DIR=/root/.claude-data \
   ${EXTRA[@]+"${EXTRA[@]}"} \
   -e TERM=xterm-256color -e COLORTERM=truecolor -e LANG=C.UTF-8 \
+  -p 127.0.0.1:"$JPORT":"$JPORT" \
   "$IMAGE" "${ARGS[@]:-bash}"
-  # "$IMAGE" "${ARGS[@]:-opencode}"
