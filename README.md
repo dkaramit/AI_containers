@@ -614,6 +614,14 @@ Other options of `make_json.py`: `--port N` (default: `PORT`, else 9931),
   models folder that is, contains or is inside `opencode/` is refused.
 - The OpenCode container has no sound: `launch_opencode.sh` never passes the
   sound socket in, and there is no option to turn it on.
+- Jupyter: in the OpenCode container, run `jupyter lab` (no options needed).
+  On this computer, open the link it prints that starts with
+  `http://127.0.0.1:8888/` (it holds the token, the key Jupyter asks for).
+  The settings are in the image (`/etc/jupyter/jupyter_server_config.py`), so
+  an image built before they were added needs one rebuild:
+  `bash opencode/launch_opencode.sh --rebuild`. Your own settings in
+  `opencode/podman-home/.jupyter` (`/root/.jupyter` in the container) win over
+  them. Only one OpenCode container at a time can use port 8888.
 - To see what each model really runs with: `bash llama_cpp/get_llama_flags.sh`
   (loads every model once; experimental). `--no-load` shows only the models
   already started, `--keep` leaves each model loaded. The llama container must
