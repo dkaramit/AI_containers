@@ -156,7 +156,7 @@ anything ("Setup stopped: nothing was changed. ...").
       build.sh              builds the image "localhost/agent-safe"; --all
                             builds it again from scratch
       setup-envs.sh         makes the Python environment /opt/python inside the
-                            image (numpy, scipy, matplotlib, jupyterlab...)
+                            image (numpy, scipy, matplotlib...)
       launch_opencode.sh    starts the OpenCode container; --rebuild,
                             --rebuild-all, --remove-images, --project,
                             --models-dir, --no-llama
@@ -759,9 +759,13 @@ Other options of `make_json.py`: `--port N` (default: `PORT`, else 9931),
   models folder that is, contains or is inside `opencode/` is refused.
 - The OpenCode container has no sound: `launch_opencode.sh` never passes the
   sound socket in, and there is no option to turn it on.
-- Jupyter is installed in the OpenCode image (`jupyterlab` and `ipympl`, from
-  `opencode/setup-envs.sh`), but this setup has no ready-made Jupyter
-  settings and publishes no port for it.
+- Jupyter is not installed in the OpenCode image. Agents read `.ipynb`
+  notebook files directly (they are JSON text) and can convert them with
+  pandoc, for example `pandoc nb.ipynb -o nb.md`. Notebooks cannot be run in
+  the container. To check that pandoc can read notebooks, run
+  `pandoc --list-input-formats | grep ipynb` in the container. An image built
+  before Jupyter was removed (December 2026) still has it until the next
+  `bash opencode/launch_opencode.sh --rebuild`.
 - To see what each model really runs with: `bash llama_cpp/get_llama_flags.sh`
   (loads every model once; experimental). `--no-load` shows only the models
   already started, `--keep` leaves each model loaded. The llama container must
