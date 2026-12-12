@@ -18,6 +18,9 @@ http://localhost:9931. Other devices on your home network cannot reach it.
 - `get_llama_flags.sh`: shows the options each model was really started with.
 - `make_settings.sh`: makes a settings file from the models in the models
   folder, or adds the new models to one (see "Adding new models").
+- `tune_settings.sh`: finds, for one context size, GPU settings that load
+  each model on this computer, and writes them to a new settings file (see
+  "Tuning the load settings").
 
 ## How to run
     bash launch_llama.sh --rebuild    only the first time: downloads the image
@@ -144,12 +147,84 @@ computer), and ends with a summary table. The llama container must be
 running. Settings written before the command: `PORT` [9931] and `NAME` (the
 container name) [llama]. Loading every model can take several minutes.
 
+## Tuning the load settings
+    bash launch_llama.sh --stop
+    bash tune_settings.sh settings.ini --ctx-size 65536
+    bash launch_llama.sh settings.tuned.ini
+
+For the context size you give, it looks for each model's `n-gpu-layers`
+(and `n-cpu-moe` for a mixture-of-experts model) that loads on this
+computer. The rule: load the model and wait for the answer; if it fails,
+lower the GPU memory used by about 10% and try again.
+
+- Each try starts a fresh container `llama-tune` with only that model (the
+  same GPU image, network `aibox` and flags as `launch_llama.sh`; the port,
+  `TUNE_PORT` [9932], is published on 127.0.0.1 only). It loads the model
+  with a short chat request. A try is OK when the server answers with HTTP
+  200 and at least one choice within `--timeout` seconds [600]. The
+  container is removed after each try, so the GPU memory is free again.
+- Normal model: `n-gpu-layers` starts at all layers (the layer count + 1)
+  and goes down by `--step` percent [10] of the layers each time, down to 0.
+- Mixture-of-experts model: `n-gpu-layers` stays at all layers, and
+  `n-cpu-moe` starts at 0 and goes up by `--step` percent of the layers, up
+  to all layers. If that still fails, `n-gpu-layers` goes down as for a
+  normal model.
+- The layer count, and whether a model is mixture-of-experts, are read from
+  the `.gguf` file. If they cannot be read, the model is skipped ("layer
+  count unknown, not tuned"). If no try works, the model "did not load". A
+  model whose file is not a normal file inside the models folder is skipped
+  too ("model file not inside the models folder or not a normal file, not
+  tuned").
+- It prints one line per try and a summary table at the end.
+
+The result goes to a NEW file: by default the settings file name with
+`.tuned.ini` in place of `.ini` (`settings.ini` -> `settings.tuned.ini`), or
+`--out FILE`. The settings file you give is never changed. If the new file
+exists, it is first copied to `FILE.bak` (an older `.bak` is replaced).
+`--out FILE` (and `FILE.bak`) cannot be the settings file you give; the
+script refuses. It also refuses if `FILE.bak` is a link (symbolic link). In
+each section that loaded, it sets `ctx-size`, `n-gpu-layers` (and
+`n-cpu-moe`), below the comment `; tune_settings.sh DATE: loaded at ctx-size
+N`; these replace the old active `ctx-size` line and the active or
+commented-out `n-gpu-layers` (and `n-cpu-moe`) lines of that section. A
+model that did not load, or was skipped, keeps its lines and gets one
+comment line that says so. All other lines and sections stay as they are.
+The file is written only at the end; after Ctrl+C nothing is written (the
+`llama-tune` container and the temporary folder are still removed).
+
+Options: `--ctx-size N` (required), `--models-dir DIR` (as for
+`launch_llama.sh`), `--out FILE` (refused if `FILE.bak` is a link),
+`--only SECTION` (tune only this model; give it more than once for more),
+`--step PERCENT` [10], `--timeout SECONDS` [600], `-h`/`--help`.
+
+Good to know:
+
+- It takes a while: each try loads the model again.
+- The `llama` container must not run (the GPU memory must be free). The
+  script refuses and tells you to run `bash launch_llama.sh --stop`; it does
+  not stop it for you.
+- It refuses while another `llama-tune` container runs (another run of the
+  script). If no other run is going on, remove the leftover container with
+  `podman rm -f llama-tune`.
+- It makes the network `aibox` if it is missing (as `launch_llama.sh` does).
+- GPU only: `--cpu` and `LLAMA_CPU=1` are refused.
+- It never downloads the llama.cpp image (if it is missing, it shows the
+  `--rebuild` command) and downloads no model. It uses no internet itself.
+- The values found are for this computer, with this much free GPU memory.
+- If `n-gpu-layers` and `n-cpu-moe` are left out, llama.cpp chooses by
+  itself ("fit").
+  TODO: confirm whether setting n-gpu-layers turns off llama.cpp's automatic
+  fit.
+
 ## Needs
 - The nvidia-toolkit folder set up first (GPU access). Not needed with
   `--cpu`.
 - The llama.cpp image on this computer: `bash launch_llama.sh --rebuild`
   (with `--cpu` for the CPU image).
-- `python3` for `make_settings.sh` and `get_llama_flags.sh`.
+- `python3` for `make_settings.sh`, `get_llama_flags.sh` and
+  `tune_settings.sh`.
+- For `tune_settings.sh`: the GPU image and the nvidia-toolkit folder set up
+  (it has no CPU mode).
 
 ## How to know it worked
     podman logs llama

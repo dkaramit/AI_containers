@@ -33,6 +33,11 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
   than in the normal computer memory (RAM).
 - **Mixture of experts (MoE)**: a model that uses only part of itself for each
   word, so it stays fast even when part of it is in RAM.
+- **Layer**: a model is a stack of layers. The setting `n-gpu-layers` says
+  how many of them go on the graphics cards; the rest stay in RAM. For a
+  mixture-of-experts model, `n-cpu-moe` says in how many layers the expert
+  parts stay in RAM. Fewer layers on the cards use less VRAM but run slower.
+  `llama_cpp/tune_settings.sh` looks for values that load on this computer.
 - **mmproj**: an extra `.gguf` file (its name starts with `mmproj`) that lets
   a model read images. It belongs to the model in the same folder.
 - **Split model**: a model stored in several `.gguf` files
@@ -91,8 +96,9 @@ anything ("Setup stopped: nothing was changed. ...").
 - Linux with these commands: `podman` (rootless), `python3` with its `venv`
   module (on Debian/Ubuntu: package `python3-venv`), `realpath`, `od` and
   `tr` (package `coreutils`), `find` (package `findutils`) and `sed`.
-  `setup.sh`, `launch_opencode.sh`, `llama_cpp/make_settings.sh` and
-  `llama_cpp/get_llama_flags.sh` call the command `python3`.
+  `setup.sh`, `launch_opencode.sh`, `llama_cpp/make_settings.sh`,
+  `llama_cpp/get_llama_flags.sh` and `llama_cpp/tune_settings.sh` call the
+  command `python3`.
 - Except in CPU mode: `nvidia-smi` (it comes with the NVIDIA driver, and it
   must work), `sudo` and `apt-get` (an apt-based system such as
   Debian/Ubuntu). `nvidia-toolkit/install.sh` uses them to set up the NVIDIA
@@ -141,6 +147,8 @@ anything ("Setup stopped: nothing was changed. ...").
       get_llama_flags.sh    shows the options each model really runs with
       make_settings.sh      makes a settings file from the models folder, or
                             adds the new models to one
+      tune_settings.sh      finds, for one context size, the GPU layers that
+                            load each model, and writes a new settings file
       settings.ini          your settings file, made by make_settings.sh
       README.md             more about the llama.cpp part
     opencode/
