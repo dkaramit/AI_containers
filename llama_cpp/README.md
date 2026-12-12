@@ -20,14 +20,23 @@ http://localhost:9931. Other devices on your home network cannot reach it.
   folder, or adds the new models to one (see "Adding new models").
 
 ## How to run
+    bash launch_llama.sh --rebuild    only the first time: downloads the image
     bash make_settings.sh --write     only the first time: makes settings.ini
     bash launch_llama.sh settings.ini
+
+In CPU mode add `--cpu` to both `launch_llama.sh` commands. A normal start
+never downloads the llama.cpp image. If the image is not on this computer
+(or podman cannot check), the script stops before it changes anything
+(no network is made, the old container is not removed) and shows the
+`--rebuild` command that downloads it. `setup.sh` downloads it for you
+(its step 3).
 
 The settings file is required. Safe to run again: it replaces the old
 container and reuses the network (it makes the network "aibox" if missing).
 The script returns at once. By default it opens the web page in the browser
-as soon as the server answers (it gives up after about 2 minutes, or when the
-container stops).
+(needs `curl` and `xdg-open`; without them the page is not opened) as soon as
+the server answers (it gives up after about 2 minutes, or when the container
+stops).
 
 Other commands:
 
@@ -45,7 +54,8 @@ Options of `launch_llama.sh`:
                       instead of ...:server-cuda); with --rebuild: download
                       the CPU image
     --rebuild         download the newest image, remove unused unnamed
-                      images (podman image prune -f), then exit
+                      images (podman image prune -f), then exit. This is
+                      the only way this script downloads the image
     --stop            stop and remove the container, then exit
     --no-browser      do not open the web page
     -h, --help        show the help
@@ -137,6 +147,8 @@ container name) [llama]. Loading every model can take several minutes.
 ## Needs
 - The nvidia-toolkit folder set up first (GPU access). Not needed with
   `--cpu`.
+- The llama.cpp image on this computer: `bash launch_llama.sh --rebuild`
+  (with `--cpu` for the CPU image).
 - `python3` for `make_settings.sh` and `get_llama_flags.sh`.
 
 ## How to know it worked

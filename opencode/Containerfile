@@ -34,23 +34,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libasound2t64 \
     && rm -rf /var/lib/apt/lists/*
 
-# Jupyter settings for the whole container, so plain "jupyter lab" works.
-# Jupyter must listen on all network cards (0.0.0.0): Podman sends the host's
-# port 8888 to the container's network card, not to its own 127.0.0.1, so
-# Jupyter would not be reached if it listened only there. On the host the
-# port is still open to this computer only (launch_opencode.sh publishes it
-# on 127.0.0.1). The token (the key in the printed link) stays on.
-# Settings in /root/.jupyter (opencode/podman-home/.jupyter on the host)
-# win over these.
-RUN mkdir -p /etc/jupyter && \
-    printf '%s\n' \
-      '# Made by the Containerfile. Settings in /root/.jupyter win over these.' \
-      'c.ServerApp.ip = "0.0.0.0"' \
-      'c.ServerApp.port = 8888' \
-      'c.ServerApp.open_browser = False' \
-      'c.ServerApp.allow_root = True' \
-      > /etc/jupyter/jupyter_server_config.py
-
 # Install your scientific Python environment
 COPY setup-envs.sh /tmp/setup-envs.sh
 

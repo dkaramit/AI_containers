@@ -6,11 +6,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 usage() {
   cat <<'EOF'
-Usage: bash launch_opencode.sh [-h | --help] [--rebuild] [--rebuild-all] [--remove-images] [--project FOLDER] [--models-dir DIR] [--no-llama] [command...]
+Usage: bash launch_opencode.sh [-h | --help] [--rebuild] [--rebuild-all] [--remove-images] [--project FOLDER] [--models-dir DIR] [--no-llama] [--] [command...]
 
 Starts a container from the image "agent-safe" on the private network "aibox".
 Without a command it starts a bash shell. To start OpenCode, give the command
 opencode. The project folder is mounted at /workspace.
+Put the options before the command. -- ends the options: everything after it
+is the command, even words that look like options. Without --, the first word
+that is not one of the options below starts the command.
 
 Options:
   -h, --help        show help message
@@ -28,8 +31,9 @@ Options:
                     (now ubuntu:24.04); then "podman image prune -f", which
                     removes the cached build steps and ALL other unused
                     unnamed images on this computer, not only this setup's.
-                    Asks first, even if none of the named images is on disk
-                    (then only the prune runs). Refuses, and removes
+                    It does not ask: after its checks it lists the images
+                    and removes them at once. If none of the named images
+                    is on disk, only the prune runs. Refuses, and removes
                     nothing, if a container (running or stopped) was made
                     from one of the named images, or has the host name
                     opencode. Not with --rebuild or --rebuild-all
@@ -45,6 +49,8 @@ Options:
                     opencode.json is a plain copy of default_opencode.json,
                     without the models of llama.cpp, and there is no warning
                     when the llama container is not running
+  --                end of the options: everything after it is the command
+                    (nothing after it: a bash shell)
 
 Settings (write them before the command):
   PROJECT   folder the agent may work in                 [current folder]
@@ -60,7 +66,8 @@ Settings (write them before the command):
             long), then exit. Refuses while an
             OpenCode container is running
   REMOVE_IMAGES=1  same as --remove-images (remove the
-            images of this setup), then exit             [0]
+            images of this setup at once, without
+            asking), then exit                           [0]
   NAME      name of the llama container to look for      [llama]
   OPENCODE_PODMAN_ARGS  extra options for "podman run", separated by
             spaces                                         [none]
@@ -78,6 +85,7 @@ Examples:
   bash launch_opencode.sh --rebuild-all         rebuild everything from scratch and exit
   bash launch_opencode.sh --remove-images       remove the images of this setup and exit
   bash launch_opencode.sh opencode --help       help of opencode itself
+  bash launch_opencode.sh -- opencode           OpenCode; -- ends the options
 
 Needs build.sh, make_json.py and default_opencode.json in this folder.
 opencode.json is made from default_opencode.json at each start (with
@@ -120,6 +128,9 @@ while [ "$#" -gt 0 ]; do
       fi
       MODELS_DIR_ARG="$2"; shift 2 ;;
     --models-dir=*) MODELS_DIR_ARG="${1#--models-dir=}"; shift ;;
+    # End of the options: everything after -- is the command, even words that
+    # look like options (such as --rebuild). Nothing after it: a bash shell.
+    --)         shift; ARGS=("$@"); break ;;
     *)          ARGS=("$@"); break ;;
   esac
 done
@@ -127,8 +138,6 @@ done
 IMAGE="localhost/agent-safe"
 # Wolfram's official image; its files are shown read-only at /opt/wolfram.
 WOLFRAM_IMAGE="docker.io/wolframresearch/wolframengine:latest"
-#jupyter port
-JPORT=8888
 
 # --remove-images (or REMOVE_IMAGES=1) cannot be combined with a rebuild.
 if [ "${REMOVE_IMAGES:-0}" = "1" ] && { [ "${REBUILD:-0}" = "1" ] || [ "${REBUILD:-0}" = "all" ]; }; then
@@ -154,6 +163,8 @@ fi
 # works from any folder. It never touches the named llama.cpp images, the
 # llama.cpp containers, the network aibox, volumes, or any folder or file.
 # (The prune can remove unused unnamed images of any setup, llama.cpp too.)
+# It does not ask: after the checks below it lists the images and removes
+# them at once.
 # Order: localhost/agent-safe and the Wolfram image first, then
 # "podman image prune -f" (the cached build steps are built on the base
 # image, so they must go before it), then the base image.
@@ -243,15 +254,6 @@ if [ "${REMOVE_IMAGES:-0}" = "1" ]; then
   fi
   echo "Then 'podman image prune -f' removes the cached build steps and ALL other"
   echo "unused unnamed images on this computer, not only this setup's."
-  printf 'Remove these images? [y/N] '
-  # Only y or Y goes on. Anything else, an empty line or the end of the input
-  # cancels.
-  ANSWER=""
-  read -r ANSWER || ANSWER=""
-  if [ "$ANSWER" != "y" ] && [ "$ANSWER" != "Y" ]; then
-    echo "Cancelled. Nothing was removed."
-    exit 0
-  fi
 
   # If one removal fails, say so, go on, and end with exit status 1.
   FAILED=0
@@ -442,5 +444,4 @@ podman run -it --rm \
   -e CLAUDE_CONFIG_DIR=/root/.claude-data \
   ${EXTRA[@]+"${EXTRA[@]}"} \
   -e TERM=xterm-256color -e COLORTERM=truecolor -e LANG=C.UTF-8 \
-  -p 127.0.0.1:"$JPORT":"$JPORT" \
   "$IMAGE" "${ARGS[@]:-bash}"

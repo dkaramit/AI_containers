@@ -3,6 +3,9 @@
 # All model settings come from one settings file (see settings.ini, made by
 # make_settings.sh).
 # Safe to run more than once: it replaces the old container.
+# A normal start never downloads the llama.cpp image: if the image is not on
+# this computer, the script stops before it changes anything and shows the
+# --rebuild command that downloads it.
 set -euo pipefail
 
 usage() {
@@ -25,7 +28,9 @@ Options:
                     [default: $LLAMA_CACHE, else ~/.cache/llama.cpp]
   --cpu             run llama.cpp on the processor only, no GPU
   --rebuild         download the newest llama.cpp image, then exit
-                    (with --cpu: the CPU image)
+                    (with --cpu: the CPU image). The image is not
+                    downloaded by a normal start: if it is missing, the
+                    script stops and shows this command.
   --stop            stop and remove the llama container, then exit.
   --no-browser      do not open the web page in the browser. By default it
                     opens by itself as soon as the server answers (this
@@ -45,6 +50,10 @@ Examples:
 EOF
 }
 
+# Full path of this script, shown in the message when the image is missing.
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SELF="$HERE/$(basename "${BASH_SOURCE[0]}")"
+
 NETWORK="aibox"
 NAME="llama"
 
@@ -55,8 +64,7 @@ OPEN_BROWSER=1
 if [ "${NO_BROWSER:-0}" = 1 ]; then OPEN_BROWSER=0; fi
 
 
-#If CPU=0, download and run the GPU version of llama.cpp
-#If CPU=1, download and run the CPU version of llama.cpp
+# CPU=0: the GPU image of llama.cpp; CPU=1: the CPU image (downloaded only by --rebuild)
 CPU=0
 if [ "${LLAMA_CPU:-0}" = 1 ]; then CPU=1; fi
 
@@ -98,7 +106,7 @@ if [ "$ACTION" = "stop" ]; then
   exit 0
 fi
 
-#choose the image to download/run
+# choose the image (--rebuild downloads it; a normal start only uses it)
 if [ "$CPU" = 1 ]; then
   IMAGE="ghcr.io/ggml-org/llama.cpp:server"
 else
@@ -135,6 +143,24 @@ MODELS_DIR="$(realpath "$MODELS_DIR")"
 
 SETTINGS_FILE="$(realpath "$SETTINGS")"
 PORT="${PORT:-9931}"
+
+# Never download the image here: "podman run" would download a missing image
+# by itself. If the image is not on this computer (or podman cannot check),
+# stop now, before the network is made or the old container is removed.
+if ! podman image exists "$IMAGE"; then
+  if [ "$CPU" = 1 ]; then
+    KIND="CPU"; CPU_FLAG=" --cpu"
+  else
+    KIND="GPU"; CPU_FLAG=""
+  fi
+  {
+    echo "The llama.cpp $KIND image $IMAGE is not on this computer"
+    echo "(or podman could not check it). This script does not download it."
+    echo "Download it first with:"
+    echo "  bash \"$SELF\" --rebuild$CPU_FLAG"
+  } >&2
+  exit 1
+fi
 
 echo "== Making sure the private network exists =="
 podman network exists "$NETWORK" || podman network create "$NETWORK"

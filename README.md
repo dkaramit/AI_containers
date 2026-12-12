@@ -66,8 +66,15 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
   nothing uses.
 - **Host name and MAC address**: the name and the network card address a
   container shows to the programs inside it. The OpenCode container always
-  gets the same ones (`opencode` and `02:00:00:aa:bb:01`), because the Wolfram
-  license is tied to them.
+  gets the same ones, because the Wolfram license is tied to them: the host
+  name `opencode`, and the MAC address stored in `opencode/mac_address`.
+  `setup.sh` makes that file the first time (when it is missing or empty),
+  with a random address that is locally administered: it starts with `02`,
+  which marks an address made up on this computer, not one of a real network
+  card. A file that already holds an address is never changed afterwards.
+  `launch_opencode.sh` reads the address from that file and gives it to the
+  container (`podman run --mac-address`); it stops if the file is missing,
+  empty, or does not hold a valid MAC address.
 - **Port**: the number of a door through which a program on a computer can be
   reached, for example 9931 for llama.cpp.
 - **Sound socket**: the file through which programs send sound to this
@@ -77,19 +84,31 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
 
 ## What you need
 
-- Linux with Podman (rootless).
-- The NVIDIA container toolkit set up for Podman, so a container can use the
-  graphics cards (`nvidia-toolkit/install.sh`; it uses `sudo` and `apt-get`,
-  see `nvidia-toolkit/README.md`; `setup.sh` runs it for you). Not needed for
-  CPU mode.
-- A working NVIDIA driver (`nvidia-smi` must work), except in CPU mode.
+`setup.sh` first checks the programs in the first two points below. If one
+is missing, it lists all missing ones and stops before it asks or changes
+anything ("Setup stopped: nothing was changed. ...").
+
+- Linux with these commands: `podman` (rootless), `python3` with its `venv`
+  module (on Debian/Ubuntu: package `python3-venv`), `realpath`, `od` and
+  `tr` (package `coreutils`), `find` (package `findutils`) and `sed`.
+  `setup.sh`, `launch_opencode.sh`, `llama_cpp/make_settings.sh` and
+  `llama_cpp/get_llama_flags.sh` call the command `python3`.
+- Except in CPU mode: `nvidia-smi` (it comes with the NVIDIA driver, and it
+  must work), `sudo` and `apt-get` (an apt-based system such as
+  Debian/Ubuntu). `nvidia-toolkit/install.sh` uses them to set up the NVIDIA
+  container toolkit for Podman, so a container can use the graphics cards
+  (see `nvidia-toolkit/README.md`; `setup.sh` runs it for you). On another
+  system, use `--cpu`.
+- Internet access (not checked by `setup.sh`): setup downloads `hf`, the
+  images and, if you name a repository, a model.
 - Free disk space for the images: the Wolfram image alone is about 9 GB, and
   the OpenCode image is large too. TODO: total size, to be measured by the
   owner with `podman system df` after the first setup.
-- Python 3. `setup.sh`, `launch_opencode.sh`, `llama_cpp/make_settings.sh` and
-  `llama_cpp/get_llama_flags.sh` call the command `python3`.
-- `curl` and `xdg-open`, to check that llama.cpp answers and to open its page
-  in the browser.
+- Optional (not checked): `xdg-open`, to open the llama.cpp page in the
+  browser. Without it, the page is simply not opened. `curl`: `launch_ai.sh`
+  uses it to see that llama.cpp answers (without it, it reads the container
+  log instead), and `launch_llama.sh` uses it before it opens the page
+  (without it, the page is not opened).
 - A folder with your `.gguf` models. Set it with `LLAMA_CACHE=/path` or with
   `--models-dir`. Default: `~/.cache/llama.cpp`.
 - For Wolfram: your Wolfram Engine keys, in `opencode/wolfram_keys`. No script
@@ -97,6 +116,8 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
 
 ## Folders and files
 
+    Quick-guide.md          short guide: build or download the images, make a
+                            settings file, start, stop, remove the images, help
     launch_ai.sh            starts llama.cpp and OpenCode (terminal)
     setup.sh                first-time setup in one run: NVIDIA toolkit (not
                             with --cpu), the Hugging Face downloader (hf) in its
@@ -105,9 +126,13 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
                             images, the settings file (only if the models
                             folder has a model)
     unsetup.sh              removes hf and the saved Hugging Face login; asks
-                            before it removes the LLAMA_CACHE line (models
-                            stay). It does not remove the images, the NVIDIA
-                            toolkit or llama_cpp/settings.ini
+                            before it removes the LLAMA_CACHE line; asks
+                            before it removes the containers, images and
+                            network of this setup. Models stay, unless you
+                            give --remove-models (then it asks before it
+                            deletes them). It never removes the NVIDIA
+                            toolkit, llama_cpp/settings.ini or the private
+                            folders in opencode/
     nvidia-toolkit/         install.sh: lets Podman containers use the NVIDIA cards;
                             README.md: more about it
     llama_cpp/
@@ -155,6 +180,9 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
       podman-home/          the container's home folder, /root (private; git
                             keeps only its .bashrc, .ps1 and .tmux.conf)
       wolfram_keys          your Wolfram keys (private; no script reads it)
+      mac_address           made by setup.sh: the MAC address the OpenCode
+                            container gets. The Wolfram license is tied to
+                            it, so do not change or delete it
     bcp/, test/             backups and test files (not in git)
 
 ## First time
@@ -172,13 +200,41 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
    takes long and uses a lot of disk space. It does these steps, in this
    order (each one is explained below, with the command to do it on its own):
 
+   First, `setup.sh` checks that the programs it needs are installed (see
+   "What you need"; with `--cpu` it does not check `nvidia-smi`, `sudo` and
+   `apt-get`). If any is missing, it lists all missing ones and stops before
+   anything is asked or changed. It does not check the internet connection.
+
+   Next, if the models folder (MODELS_DIR) already exists, `setup.sh`
+   stops at once, without a question and before anything is changed, if
+   the folder cannot be read (check its owner and permissions), or if there
+   is no terminal to answer: piped or redirected input (for example
+   `echo y | bash setup.sh ~/models`) is not accepted, so run `setup.sh` in
+   a terminal. In these cases it prints only why it stopped. Otherwise it
+   says that the folder exists (and whether it is empty or how many `.gguf`
+   files it holds). It warns that `launch_ai.sh` and
+   `llama_cpp/launch_llama.sh` will show this folder read-only at `/cache`,
+   when no `--models-dir` is given, to the llama.cpp container, and
+   `launch_ai.sh` also to the OpenCode container (where the agent works):
+   they can read everything in it, not only the models, but cannot change
+   it. The OpenCode container can reach the network, so do not use a folder
+   that holds anything private. Then it asks
+   "Are you sure you want to use it as the models folder? [y/N]". The
+   default is No. Only an answer starting with `y` or `Y` goes on. Any other
+   answer, or an empty answer, stops setup before anything is changed.
+   If the folder does not exist, there is no question.
+
    1. Lets Podman use the NVIDIA cards (`nvidia-toolkit/install.sh`, see
       "NVIDIA toolkit" below). It uses `sudo`, so it asks for your password,
       and it stops if `nvidia-smi` fails. Skipped with `--cpu`.
    2. Makes the empty folders that OpenCode mounts (in `opencode/`) if
-      missing, then sets the models folder and, only if you gave a
-      repository, downloads a model (see "Get a model" below). Without a
-      repository it prints "No REPOSITORY given: no model is downloaded."
+      missing. Makes `opencode/mac_address` (the MAC address of the OpenCode
+      container) with a random address if it is missing or empty; a file
+      that has an address is never changed (see "Host name and MAC address"
+      in "Words used here"). Then it sets the models folder and, only if
+      you gave a repository, downloads a model (see "Get a model" below).
+      Without a repository it prints "No REPOSITORY given: no model is
+      downloaded."
    3. Downloads the llama.cpp image: the GPU image, or with `--cpu` the CPU
       image (see "Download the images" below). Then it runs
       `podman image prune -f`, which removes ALL unused unnamed images on
@@ -186,10 +242,12 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
    4. Builds the OpenCode image and downloads the Wolfram image (about 9 GB)
       (see "Download the images" below). It refuses while an OpenCode
       container is running; `setup.sh` then stops: leave OpenCode and run
-      `setup.sh` again. Before and after the build it also runs
-      `podman image prune -f` (ALL unused unnamed images on this computer)
-      and removes ALL leftover build containers (status `Storage`), also ones
-      made by hand with `buildah from`. Details in "Update the images".
+      `setup.sh` again. On a second run the models folder already exists
+      (the first run made it), so setup asks about it: answer y. Before and
+      after the build it also runs `podman image prune -f` (ALL unused
+      unnamed images on this computer) and removes ALL leftover build
+      containers (status `Storage`), also ones made by hand with
+      `buildah from`. Details in "Update the images".
    5. Makes the settings file `llama_cpp/settings.ini` (see "Make your
       settings file" below). If it exists, only the new models are added,
       after a copy is saved as `settings.ini.bak` (an older
@@ -206,17 +264,84 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
    `source ~/.bashrc`. If no model was downloaded, `launch_ai.sh` cannot start
    until you download a model and make `llama_cpp/settings.ini`.
 
-   `unsetup.sh` removes only `hf`, the saved Hugging Face login and (if you
-   say yes) the `LLAMA_CACHE` line. It does not remove the images, the NVIDIA
-   toolkit or `llama_cpp/settings.ini`. To remove the OpenCode images, see
-   "Remove the images"; for the NVIDIA toolkit, see `nvidia-toolkit/README.md`.
+   `bash unsetup.sh` removes `hf` and the saved Hugging Face login. Then it
+   asks two questions (`[y/N]`; only an answer starting with `y` or `Y` goes
+   on):
+
+   1. Remove the `LLAMA_CACHE` line from `~/.bashrc`?
+   2. Remove the Podman objects of this setup? Before it asks, it lists what
+      would be removed and what is kept:
+      - stopped containers with the host name `opencode` (`podman rm`);
+      - the `llama` container (`llama_cpp/launch_llama.sh --stop`; it stops
+        the container first if it runs);
+      - the OpenCode images, with `opencode/launch_opencode.sh
+        --remove-images` (see "Remove the images"). It lists them and
+        removes them without asking again. Its `podman image prune -f`
+        removes ALL unused unnamed images on this computer, not only this
+        setup's;
+      - the images `ghcr.io/ggml-org/llama.cpp:server`,
+        `ghcr.io/ggml-org/llama.cpp:server-cuda` and the NVIDIA test image
+        `docker.io/nvidia/cuda:12.3.0-base-ubuntu22.04`, if on disk;
+      - the network `aibox`, if it exists.
+
+      If an OpenCode container is running (or paused), it does not ask this
+      question and removes nothing: leave OpenCode first, then run
+      `unsetup.sh` again. If one removal fails (or `--remove-images`
+      refuses), it prints a message and goes on.
+
+   It never deletes `llama_cpp/settings.ini`, the folders
+   `data`, `wolfram-license`, `wolfram-kernel`, `claude-data` and
+   `podman-home` in `opencode/`, `opencode/mac_address`,
+   `opencode/opencode.json`, Podman volumes, the NVIDIA toolkit or anything
+   under `/etc`. For the NVIDIA toolkit, see `nvidia-toolkit/README.md`.
+   Your models are deleted only with `--remove-models`.
+
+   `bash unsetup.sh --remove-models` also deletes your downloaded models.
+   This cannot be undone. It replaces question 1 above by one question
+   that covers both the models and the `LLAMA_CACHE` line:
+
+   - The models folder is the one in the last `export LLAMA_CACHE=` line of
+     `~/.bashrc`; if there is no such line, the variable `LLAMA_CACHE`.
+   - Only these are deleted, and only inside that folder: the folders named
+     `models--*` directly in it (Hugging Face downloads), `.locks/models--*`
+     directly in it (Hugging Face's lock files for them), and `.gguf` files
+     (any upper or lower case) and links to them in any subfolder (links to
+     folders are not followed). Then `.locks` and the models folder itself
+     are removed, but only if they are empty. Nothing else in the folder is
+     touched.
+   - If the models folder is given as a link, the link itself is not
+     removed; if the folder it points to is removed, the link points
+     nowhere.
+   - Before it deletes anything, it lists what will be deleted and its total
+     size. A link to a `.gguf` file counts in the total as the link only,
+     not as the file it points to, so the total may be too small. If
+     `~/.bashrc` has a `LLAMA_CACHE` line, it says that the line is removed
+     too (old copy: `~/.bashrc.bak`). Then it asks once (`[y/N]`). The
+     default is No: then no model is deleted and `~/.bashrc` is not changed.
+   - It deletes no model if no models folder is set, the `LLAMA_CACHE` line
+     in `~/.bashrc` is empty (`export LLAMA_CACHE=""`; the variable
+     `LLAMA_CACHE` is then not used), the folder does not exist,
+     `~/.bashrc` and the variable `LLAMA_CACHE` name different folders, the
+     folder is `/`, your home folder or a folder that contains it, this
+     setup folder or a folder that contains it, or the folder `opencode/` of
+     this setup, a folder inside it or a folder that contains it, or the
+     `llama` container is running or paused (or podman could not check it).
+     Stop llama.cpp first with `bash llama_cpp/launch_llama.sh --stop`. If
+     podman is not installed, that check is skipped. In all these cases,
+     and when no model file is found, it says why and asks the normal
+     question 1 instead.
+   - If one deletion fails, it prints a message and goes on.
+
+   `bash unsetup.sh --help` shows its help. Any other option or word is
+   refused.
 
    To do a step on its own:
 
    - **NVIDIA toolkit:** `bash nvidia-toolkit/install.sh` (more in
      `nvidia-toolkit/README.md`).
 
-   - **Get a model:** step 2 of `setup.sh` makes the folder if missing,
+   - **Get a model:** step 2 of `setup.sh` makes the folder if missing (if
+     it already existed, `setup.sh` asked first, see above),
      installs `hf` (in `~/.local/share/hf-venv`, with a link in
      `~/.local/bin`), writes `LLAMA_CACHE` in `~/.bashrc` (in place of an
      older `LLAMA_CACHE` line; the old file is saved as `~/.bashrc.bak`) and,
@@ -240,9 +365,12 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
          bash llama_cpp/launch_llama.sh --rebuild
          bash opencode/launch_opencode.sh --rebuild
 
-     For CPU mode add `--cpu` to the first command. The first OpenCode build
-     has no build cache to reuse, so it does every step. The second command
-     also downloads the Wolfram image (about 9 GB). If you skip the second
+     For CPU mode add `--cpu` to the first command. Do not skip the first
+     command: `launch_llama.sh` (and so `launch_ai.sh`) never downloads the
+     llama.cpp image at a normal start. If the image is missing, the start
+     stops and shows this `--rebuild` command. The first OpenCode build has
+     no build cache to reuse, so it does every step. The second command also
+     downloads the Wolfram image (about 9 GB). If you skip the second
      command, `launch_opencode.sh` builds the OpenCode image (and downloads
      the Wolfram image) at its first start. If the Wolfram download fails
      (`--rebuild` tries it before building, and only warns if it fails), it
@@ -294,12 +422,23 @@ OpenCode in this terminal window:
     bash launch_ai.sh llama_cpp/settings.ini --project ~/my-project -- opencode
 
 Here `llama_cpp/settings.ini` is the settings file `setup.sh` made; give
-another file if you made one. Without `-- opencode` you get a bash shell in the OpenCode container instead.
+another file if you made one. Without `-- opencode` you get a bash shell in
+the OpenCode container instead.
 
-Each start: llama.cpp starts and the script waits for it (up to about 2
-minutes: 60 checks, 2 seconds apart). If the llama container stops or does
-not answer in time, the script stops and leaves the container in place, so
-you can read `podman logs llama`.
+Each start: the llama.cpp image is never downloaded here. If it is not on
+this computer, the start stops and shows the command that downloads it
+(`bash llama_cpp/launch_llama.sh --rebuild`, with `--cpu` in CPU mode),
+with the full path of `launch_llama.sh`.
+A start that stops before the old `llama` container is replaced (for
+example: image, settings file or models folder missing) does not touch a
+`llama` container that is already running (also one you started with
+`llama_cpp/launch_llama.sh`). If starting the new container fails, the old
+one is already removed, and a new container, if one was made, is removed
+too.
+If all goes well, llama.cpp starts and the script waits for it (up to
+about 2 minutes: 60 checks, 2 seconds apart). If the llama container stops
+or does not answer in time, the script stops and leaves the container in
+place, so you can read `podman logs llama`.
 Then `default_opencode.json` is copied to `opencode.json`, the models and
 their context sizes are read from the running server and added, the network
 `aibox` and the OpenCode image are made if missing, the Wolfram image is
@@ -308,7 +447,7 @@ downloaded if missing (about 9 GB, only once), the private folders
 made in `opencode/` if missing, and the OpenCode container starts.
 `launch_ai.sh` starts a bash shell in it unless you give a command
 (`-- opencode` starts OpenCode). When you leave the container (or press
-Ctrl+C), llama.cpp is stopped too.
+Ctrl+C), the `llama` container this run started is stopped and removed too.
 
 OpenCode without llama.cpp (no settings file needed):
 
@@ -334,7 +473,7 @@ Options of `launch_ai.sh`:
 | `--cpu` | run llama.cpp on the processor only; not with `--no-llama` |
 | `--no-llama` | start only OpenCode, without llama.cpp: no settings file (none is allowed), and OpenCode gets no llama.cpp models (see above) |
 | `--stop` | stop the llama.cpp container and exit (`--stop-llama` is another name for `--stop`) |
-| `-- command` | run this in the container instead of a bash shell (the default), e.g. `-- opencode` |
+| `-- command` | run this in the container instead of a bash shell (the default), e.g. `-- opencode`. Words after `--` are never taken as options, even ones that look like options (such as `--rebuild`). |
 
 Settings written before the command: `PORT` (same as `--port`), `PROJECT`
 (same as `--project`; the option wins), `LLAMA_CACHE` (the models folder when
@@ -350,9 +489,11 @@ Only llama.cpp, without OpenCode:
 
 `launch_llama.sh` returns at once; the page opens by itself when the server
 answers (it stops trying after about 2 minutes, or when the container
-stops). The models folder must exist. Its options: `--models-dir DIR`,
-`--cpu`, `--no-browser` (do not open the page), `--rebuild`, `--stop`,
-`-h`/`--help`. Settings written before the
+stops). The models folder must exist. The llama.cpp image must be on this
+computer: a normal start does not download it; if it is missing, the script
+stops before it changes anything and shows the `--rebuild` command. Its
+options: `--models-dir DIR`, `--cpu`, `--no-browser` (do not open the page),
+`--rebuild`, `--stop`, `-h`/`--help`. Settings written before the
 command: `PORT` (default 9931), `LLAMA_CACHE`, `NO_BROWSER=1`, `LLAMA_CPU=1`.
 See `llama_cpp/README.md`.
 
@@ -367,18 +508,22 @@ llama models; with `--no-llama` it does not look for llama.cpp at all):
 | `-h`, `--help` | show the help and exit |
 | `--rebuild` (or `REBUILD=1`) | download the newest Wolfram image, rebuild the image with the newest Python packages, OpenCode, Claude Code and agy (apt packages such as TeX are reused from the build cache), then exit. Refuses while an OpenCode container is running (see "Update the images") |
 | `--rebuild-all` (or `REBUILD=all`) | download the newest Wolfram image, rebuild everything from scratch with the newest versions (long), then exit. Refuses while an OpenCode container is running (see "Update the images") |
-| `--remove-images` (or `REMOVE_IMAGES=1`) | remove the images of this setup, then exit (see "Remove the images"). Not with `--rebuild` or `--rebuild-all` |
+| `--remove-images` (or `REMOVE_IMAGES=1`) | remove the images of this setup at once, without asking, then exit (see "Remove the images"). Not with `--rebuild` or `--rebuild-all` |
 | `--project FOLDER` (or `PROJECT=FOLDER`) | the only folder the agent can work in (default: where you run it; the option wins). `--project=FOLDER` works too. This option was called `--dir`; `--dir` now stops with "--dir was renamed to --project." |
 | `--models-dir DIR` (or `MODELS_DIR=DIR`) | models folder, read-only at `/cache` (default: none; the option wins). `--models-dir=DIR` works too |
 | `--no-llama` (or `NO_LLAMA=1`) | start without llama.cpp: `make_json.py` is not run, so `opencode.json` is a copy of `default_opencode.json` without the models of llama.cpp, and there is no warning when the `llama` container is not running |
 | `NAME` | name of the llama container to look for (default `llama`) |
 | `PORT` | port of llama.cpp, used by `make_json.py` for the model list and for the address in `opencode.json` (default 9931) |
 | `OPENCODE_PODMAN_ARGS` | extra options for `podman run`, separated by spaces (default: none) |
+| `--` | end of the options: everything after it is the command (nothing after it: a bash shell) |
 | `command...` | run this instead of a bash shell, e.g. `opencode` |
 
-Put the options before the command: the first word that is not one of the
-options above (also an unknown one, such as `--foo`) starts the command,
-and everything after it goes to that command.
+Put the options before the command. `--` ends the options: everything after
+it is the command, even words that look like options (such as `--rebuild`).
+Without `--`, the first word that is not one of the options above (also an
+unknown one, such as `--foo`) starts the command, and everything after it
+goes to that command. `launch_ai.sh` always puts `--` before the command it
+passes on.
 
 ## Update the images
 
@@ -516,10 +661,9 @@ An image that is not on disk, or that podman could not check, is skipped
 (the message is "Not on disk (or podman could not check), skipped: IMAGE").
 If it cannot read the base image from the `Containerfile`, it says so and
 skips it. The base image is removed last, after `podman image prune -f`
-(the cached build steps are built on it). It first lists the images and asks
-"Remove these images? [y/N]"; only `y` or `Y` goes on. If none of the named
-images is on disk, it says so and still asks the same question; on `y` it
-runs only `podman image prune -f`. It refuses, and removes nothing, if a
+(the cached build steps are built on it). It does not ask: after its checks
+it lists the images and removes them at once. If none of the named images is
+on disk, it says so and runs only `podman image prune -f`. It refuses, and removes nothing, if a
 container (running or stopped) was made from one of the named images, or has
 the host name `opencode`. It also refuses, and removes nothing, if podman
 cannot do these checks. If one removal fails, it says so, goes on with the
@@ -600,7 +744,8 @@ Other options of `make_json.py`: `--port N` (default: `PORT`, else 9931),
   The same happens if `default_opencode.json` is not valid JSON
   (`make_json.py` says so).
 - Only one OpenCode container can run at a time: the Wolfram license is tied
-  to the fixed host name (`opencode`) and MAC address of the container.
+  to the host name (`opencode`) and the MAC address (from
+  `opencode/mac_address`) that every OpenCode container gets.
 - Starting again replaces the llama container, so the settings file is always
   applied.
 - The agent sees only the project folder, plus its own history. The scripts
@@ -614,14 +759,9 @@ Other options of `make_json.py`: `--port N` (default: `PORT`, else 9931),
   models folder that is, contains or is inside `opencode/` is refused.
 - The OpenCode container has no sound: `launch_opencode.sh` never passes the
   sound socket in, and there is no option to turn it on.
-- Jupyter: in the OpenCode container, run `jupyter lab` (no options needed).
-  On this computer, open the link it prints that starts with
-  `http://127.0.0.1:8888/` (it holds the token, the key Jupyter asks for).
-  The settings are in the image (`/etc/jupyter/jupyter_server_config.py`), so
-  an image built before they were added needs one rebuild:
-  `bash opencode/launch_opencode.sh --rebuild`. Your own settings in
-  `opencode/podman-home/.jupyter` (`/root/.jupyter` in the container) win over
-  them. Only one OpenCode container at a time can use port 8888.
+- Jupyter is installed in the OpenCode image (`jupyterlab` and `ipympl`, from
+  `opencode/setup-envs.sh`), but this setup has no ready-made Jupyter
+  settings and publishes no port for it.
 - To see what each model really runs with: `bash llama_cpp/get_llama_flags.sh`
   (loads every model once; experimental). `--no-load` shows only the models
   already started, `--keep` leaves each model loaded. The llama container must
@@ -679,7 +819,8 @@ Other options of `make_json.py`: `--port N` (default: `PORT`, else 9931),
   images"); the next start then builds and downloads them again.
 - **Wolfram asks to activate again:** the container's host name or MAC
   address changed; do not remove `--hostname` and `--mac-address` from
-  `launch_opencode.sh`.
+  `launch_opencode.sh`, and do not change or delete `opencode/mac_address`
+  (if it is missing or empty, `setup.sh` makes a new random address).
   Keep a backup of `opencode/wolfram-license/`.
 - **"Container name already in use":** only the llama.cpp container has a
   fixed container name (`llama`). The OpenCode container has the fixed host
