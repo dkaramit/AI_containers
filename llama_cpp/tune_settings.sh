@@ -118,7 +118,7 @@ CTX=""
 MODELS_DIR=""
 OUT=""
 ONLY=()
-STEP=10
+STEP=1
 TIMEOUT=600
 CPU=0
 if [ "${LLAMA_CPU:-0}" = 1 ]; then CPU=1; fi

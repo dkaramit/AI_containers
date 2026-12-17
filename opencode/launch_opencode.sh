@@ -139,6 +139,9 @@ IMAGE="localhost/agent-safe"
 # Wolfram's official image; its files are shown read-only at /opt/wolfram.
 WOLFRAM_IMAGE="docker.io/wolframresearch/wolframengine:latest"
 
+AIBOX_GUARD="${AIBOX_GUARD:-$HERE/../security/load-aibox-guard.sh}"
+GUARD_HOLD="aibox-guard-hold"
+
 # --remove-images (or REMOVE_IMAGES=1) cannot be combined with a rebuild.
 if [ "${REMOVE_IMAGES:-0}" = "1" ] && { [ "${REBUILD:-0}" = "1" ] || [ "${REBUILD:-0}" = "all" ]; }; then
   echo "--remove-images (REMOVE_IMAGES=1) cannot be used together with"
@@ -419,6 +422,20 @@ fi
     echo "Not a valid MAC address in $MAC_FILE: '$MAC_ADDRESS'"
     exit 1
   fi
+
+# Firewall: the rules live only while a container runs on aibox, so a small
+# holder container keeps them alive until this script ends. If the rules
+# cannot be loaded, OpenCode is not started.
+podman rm -f "$GUARD_HOLD" > /dev/null 2>&1 || true
+podman run -d --rm --name "$GUARD_HOLD" --network "$NETWORK" \
+  --cap-drop=ALL --security-opt=no-new-privileges \
+  "$IMAGE" sleep infinity > /dev/null
+trap 'podman rm -f "$GUARD_HOLD" > /dev/null 2>&1 || true' EXIT
+echo "== Firewall =="
+if ! bash "$AIBOX_GUARD"; then
+  echo "Could not load the firewall rules ($AIBOX_GUARD). OpenCode is not started."
+  exit 1
+fi
 
 
 
