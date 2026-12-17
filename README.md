@@ -86,6 +86,11 @@ Tested on: Linux Mint 22.1, Podman 4.9.3 (rootless), two NVIDIA cards
   computer's sound system (PulseAudio or PipeWire), usually
   `$XDG_RUNTIME_DIR/pulse/native`. This setup does not give it to the
   OpenCode container (see "Security: what is and is not done").
+- **Network namespace**: a separate copy of the network settings (addresses,
+  routes, firewall rules). Rootless Podman keeps the network `aibox` in its
+  own network namespace, so firewall rules for `aibox` must be loaded there.
+- **nft (nftables)**: the Linux firewall program. A **table** holds the
+  rules; a **chain** is a list of rules checked one after the other.
 
 ## What you need
 
@@ -796,9 +801,44 @@ Other options of `make_json.py`: `--port N` (default: `PORT`, else 9931),
   program that runs as you on this computer); Wolfram has no internet
   access after `wolfram_no_internet.sh`; secrets are kept out of git
   (`.gitignore`).
-- NOT done yet: the firewall rules that stop the containers from reaching your
-  home network and this computer. Today they can still reach both. Do not rely
-  on this setup as a security barrier until that is written and tested.
+- Written, NOT tested yet: firewall rules that stop the containers on
+  `aibox` from reaching your home network and this computer
+  (`security/load-aibox-guard.sh`). Until you have tested them (see below),
+  do not rely on this setup as a security barrier.
+
+### The firewall (`security/load-aibox-guard.sh`)
+
+`opencode/launch_opencode.sh` runs it at each start, before the OpenCode
+container starts. If it fails, OpenCode is not started. It prints the rules,
+then loads them with `nft` into Podman's rootless network namespace (where
+the network `aibox` lives), not into this computer's own firewall. It needs
+no `sudo`, but it needs the command `nft` (package `nftables`). The script
+stops if `nft` is missing.
+
+- Blocked: traffic from the containers to private and local addresses
+  (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`,
+  `100.64.0.0/10`, IPv6 `fc00::/7` and `fe80::/10`). That covers your home
+  network, most VPNs, and this computer's addresses on them. Also blocked:
+  traffic from the containers to the network namespace itself, except DNS.
+- Allowed: traffic between the containers on `aibox` (OpenCode reaches
+  `llama`), DNS (container names such as `llama`), answers to allowed
+  traffic, the llama.cpp page at `http://127.0.0.1:9931` on this computer,
+  and the internet.
+- Not blocked: this computer, if it has a public (not private) address.
+- The rules last only while a container runs on `aibox`. A small holder
+  container (`aibox-guard-hold`) keeps them in place until
+  `launch_opencode.sh` ends.
+- Undo: `bash security/load-aibox-guard.sh --undo`, or stop every container
+  on `aibox`. To start OpenCode without the rules, remove the firewall lines
+  from `opencode/launch_opencode.sh`.
+
+Check while OpenCode runs (TODO: owner to run these and record the results):
+
+    podman unshare --rootless-netns nft list table inet aibox_guard
+    # inside the container:
+    curl -m 5 http://192.168.1.1          # your router's address: expect a time-out
+    curl -m 5 http://llama:9931/v1/models # expect the model list
+    curl -m 5 -I https://example.com      # expect an answer (internet)
 
 ## Problems
 
