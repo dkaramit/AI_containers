@@ -196,6 +196,11 @@ anything ("Setup stopped: nothing was changed. ...").
       mac_address           made by setup.sh: the MAC address the OpenCode
                             container gets. The Wolfram license is tied to
                             it, so do not change or delete it
+    security/
+      load-aibox-guard.sh   loads the firewall rules for aibox (see "The
+                            firewall" below); --undo removes them
+      blacklist.txt         addresses and domains the containers must not
+                            reach; read by load-aibox-guard.sh
     bcp/, test/             backups and test files (not in git)
 
 ## First time
@@ -824,6 +829,8 @@ stops if `nft` is missing.
   `llama`), DNS (container names such as `llama`), answers to allowed
   traffic, the llama.cpp page at `http://127.0.0.1:9931` on this computer,
   and the internet.
+- Also blocked: the addresses and domains you list in
+  `security/blacklist.txt` (see "The blacklist" below).
 - Not blocked: this computer, if it has a public (not private) address.
 - The rules last only while a container runs on `aibox`. A small holder
   container (`aibox-guard-hold`) keeps them in place until
@@ -839,6 +846,45 @@ Check while OpenCode runs (TODO: owner to run these and record the results):
     curl -m 5 http://192.168.1.1          # your router's address: expect a time-out
     curl -m 5 http://llama:9931/v1/models # expect the model list
     curl -m 5 -I https://example.com      # expect an answer (internet)
+
+### The blacklist (`security/blacklist.txt`)
+
+A list of places the containers on `aibox` must not reach, one per line. A
+line can be an IPv4 address (`203.0.113.5`), an IPv4 range
+(`203.0.113.0/24`), an IPv6 address or range (`2001:db8::/32`), or a domain
+name (`example.com`). `#` starts a comment. As delivered, the file holds
+only comments, so nothing extra is blocked.
+
+`load-aibox-guard.sh` reads it each time it loads the rules, so a change
+applies at the next start of OpenCode (or run
+`bash security/load-aibox-guard.sh` again while OpenCode runs). Before it
+loads the rules, it prints each entry, and for a domain the addresses it
+found.
+
+- A domain is turned into its addresses on this computer, when the rules
+  are loaded (with `getent`). Only those addresses are blocked. Other names
+  (`www.example.com`, `mail.example.com`) are not: list each one. Big
+  services such as `google.com` use many addresses and change them often,
+  so some of their traffic can still get through. Blocking by address is
+  reliable only for a server with fixed addresses.
+- A domain that gives no address is skipped, with a warning.
+- A line that is not an address, a range or a domain stops the script, and
+  then OpenCode does not start. The message names the line.
+- Traffic between the containers on `aibox` (OpenCode to `llama`) is
+  allowed before the list is checked, so the list cannot block it.
+- Another list: `BLACKLIST=/path/to/list bash security/load-aibox-guard.sh`.
+  This also works for a start:
+  `BLACKLIST=/path/to/list bash opencode/launch_opencode.sh`. If the file
+  is missing, only the standard rules are loaded.
+- Undo: remove the line from the file (or put `#` before it) and start
+  again. `bash security/load-aibox-guard.sh --undo` removes all the rules.
+
+Check (TODO: owner to run these and record the results), with
+`203.0.113.5` replaced by an entry from your list:
+
+    podman unshare --rootless-netns nft list set inet aibox_guard blocked4
+    # inside the container:
+    curl -m 5 http://203.0.113.5          # expect a time-out
 
 ## Problems
 

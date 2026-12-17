@@ -1,0 +1,27 @@
+# Addresses and domains the containers on aibox must not reach.
+# Read by security/load-aibox-guard.sh each time it loads the rules
+# (opencode/launch_opencode.sh runs it at each start of OpenCode).
+#
+# One entry per line. "#" starts a comment. Empty lines are ignored.
+# An entry can be:
+#   an IPv4 address           203.0.113.5
+#   an IPv4 range             203.0.113.0/24
+#   an IPv6 address or range  2001:db8::/32
+#   a domain name             example.com
+#
+# A domain is turned into its addresses on this computer, when the rules are
+# loaded. Only those addresses are blocked:
+#   - other names (www.example.com, mail.example.com) are not blocked:
+#     list each one;
+#   - big services (google.com and similar) use many addresses and change
+#     them often, so some of their traffic can still get through;
+#   - a domain that gives no address is skipped, with a warning.
+# A wrong line stops the script, and then OpenCode does not start.
+# Traffic between the containers on aibox (OpenCode -> llama) is never
+# blocked by this list.
+#
+# Examples (remove the "#" to use one):
+# 203.0.113.5
+# 203.0.113.0/24
+# google.com
+# www.google.com
