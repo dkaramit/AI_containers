@@ -856,10 +856,10 @@ name (`example.com`). `#` starts a comment. As delivered, the file holds
 only comments, so nothing extra is blocked.
 
 `load-aibox-guard.sh` reads it each time it loads the rules, so a change
-applies at the next start of OpenCode (or run
-`bash security/load-aibox-guard.sh` again while OpenCode runs). Before it
-loads the rules, it prints each entry, and for a domain the addresses it
-found.
+applies at the next start of OpenCode, or at once if you run
+`bash security/load-aibox-guard.sh` again while OpenCode runs (see "Change
+the rules while OpenCode runs" below). Before it loads the rules, it prints
+each entry, and for a domain the addresses it found.
 
 - A domain is turned into its addresses on this computer, when the rules
   are loaded (with `getent`). Only those addresses are blocked. Other names
@@ -876,8 +876,41 @@ found.
   This also works for a start:
   `BLACKLIST=/path/to/list bash opencode/launch_opencode.sh`. If the file
   is missing, only the standard rules are loaded.
-- Undo: remove the line from the file (or put `#` before it) and start
-  again. `bash security/load-aibox-guard.sh --undo` removes all the rules.
+- Undo: remove the line from the file (or put `#` before it), then start
+  again or run `bash security/load-aibox-guard.sh` again.
+  `bash security/load-aibox-guard.sh --undo` removes all the rules.
+
+### Change the rules while OpenCode runs
+
+You do not need to stop OpenCode. Edit `security/blacklist.txt`, then on
+this computer (not inside the container), in the `AI_containers` folder:
+
+    bash security/load-aibox-guard.sh                                  # load the list again
+    podman unshare --rootless-netns nft list table inet aibox_guard    # see what is loaded
+
+- The script prints the new rules, then replaces the old ones in one step.
+  The running containers get the new rules at once.
+- Run it on this computer. Inside the container it cannot work: there is
+  no `nft` there, and the container has no right to change rules.
+- To unblock something, remove its line (or put `#` back) and run the
+  script again. Do not use `--undo` for this: it removes all the rules,
+  also the block on your home network and this computer. To get them
+  back, run the script again without `--undo`.
+- A wrong line in the list stops the script before it changes anything,
+  so the old rules stay loaded.
+- To test from inside the container (needs only bash, not curl), use an
+  address the script printed for your entry:
+
+      timeout 5 bash -c 'exec 3<>/dev/tcp/ADDRESS/443' && echo "reached" || echo "NOT reached"
+
+  Expect `NOT reached` for a listed address. A test with a domain name can
+  still say `reached`: the container may get an address that was not in
+  the list when the rules were loaded.
+- Checked by the owner (December 2026): with `google.com` and
+  `www.google.com` in the list, one of their addresses was not reached;
+  after the two lines were taken out and the script was run again, it was
+  reached. The block of the home network and this computer was not part
+  of this check.
 
 Check (TODO: owner to run these and record the results), with
 `203.0.113.5` replaced by an entry from your list:

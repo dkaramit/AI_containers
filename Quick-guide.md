@@ -93,7 +93,22 @@ builds the OpenCode image again (long) and downloads the Wolfram image again
     podman image ls       # images and their sizes
     podman system df      # disk used by images, containers and volumes
 
-**6. Help**
+**6. Block or unblock a site while OpenCode runs**
+  
+  Edit `security/blacklist.txt` (one address or domain per line; `#` turns a
+  line off), then on this computer, not inside the container:
+ 
+      bash security/load-aibox-guard.sh                                  # load the list again
+      podman unshare --rootless-netns nft list table inet aibox_guard    # see what is loaded
+  
+  The running containers get the new rules at once. To unblock, remove the
+  line (or put `#` back) and run the script again. Do not use `--undo` for
+  this: it removes all the rules, also the block on your home network.
+  Test inside the container with an address the script printed:
+
+      timeout 5 bash -c 'exec 3<>/dev/tcp/ADDRESS/443' && echo "reached" || echo "NOT reached"
+
+**7. Help**
 
     bash launch_ai.sh --help
     bash llama_cpp/launch_llama.sh --help
